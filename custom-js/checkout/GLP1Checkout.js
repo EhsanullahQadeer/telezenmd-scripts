@@ -64,6 +64,9 @@ console.log("[CO] script start — activePage:", window.__TZMD__.activePage);
 // ─── SECTION VISIBILITY ───────────────────────────────────────────────────────
 let hiddenSection = null;
 let sectionHideObserver = null;
+// Set when the customization gives up on this checkout visit (compat failure). While set,
+// the script leaves Bask's native checkout alone; cleared once the user leaves checkout.
+let _customizationAborted = false;
 let _scrollLocked = true;   // true while modal is closed; blocks QC scroll entirely
 let _origScrollIntoView = null;
 
@@ -156,7 +159,7 @@ function unlockQC() {
 }
 
 function hideOriginalSection() {
-  if (hiddenSection) return;
+  if (hiddenSection || _customizationAborted) return;
   const container = document.getElementById("script-container");
   const next = container?.nextElementSibling;
   if (!next) return;
@@ -227,6 +230,10 @@ function restoreOriginalSection() {
     sectionHideObserver = null;
   }
   if (hiddenSection) {
+    hiddenSection.style.removeProperty('visibility');
+    hiddenSection.removeAttribute('inert');
+    const planParent = hiddenSection.querySelector("ul.relative.mt-5.flex.flex-col.gap-3")?.parentElement;
+    if (planParent && planParent !== hiddenSection) planParent.classList.remove("hidden");
     console.log("[CO] removed hidden ✓");
   }
   hiddenSection = null;
@@ -236,7 +243,7 @@ function restoreOriginalSection() {
   }
 }
 // ─── BOOT ─────────────────────────────────────────────────────────────────────
-const SCRIPT_VERSION = '1.5.0';
+const SCRIPT_VERSION = '1.5.1';
 window.__TZMD_VERSION__ = SCRIPT_VERSION;
 // ── Drug name — uncomment the one you need, comment the other ─────────────────
 var DRUG_NAME = 'Semaglutide';
@@ -402,6 +409,13 @@ function runPreFlight() {
   return { ok: true };
 }
 
+// Gives up for the rest of this checkout visit and shows Bask's native checkout.
+// Without the flag, the page observer would re-hide the section and retry on every mutation.
+function abortCustomization() {
+  _customizationAborted = true;
+  restoreOriginalSection();
+}
+
 // ─── MOUNT ────────────────────────────────────────────────────────────────────
 function mountCheckoutUI() {
   console.log(
@@ -415,7 +429,8 @@ function mountCheckoutUI() {
     return;
   }
   const pf = runPreFlight();
-  if (!pf.ok) { logBrokenCompatibility(pf.source, pf); return; }
+  if (_customizationAborted) return;
+  if (!pf.ok) { logBrokenCompatibility(pf.source, pf); abortCustomization(); return; }
   hideOriginalSection();
 
   const container = document.getElementById("script-container");
@@ -612,9 +627,9 @@ margin-left: auto;}
   function abortMount() {
     if (plansObserver) { plansObserver.disconnect(); plansObserver = null; }
     container.innerHTML = '';
-    restoreOriginalSection();
     isMounted = false;
     plans = [];
+    abortCustomization();
   }
 
   function initializePlans() {
@@ -669,6 +684,16 @@ margin-left: auto;}
     });
     plansObserver.observe(document.body, { childList: true, subtree: true });
     addObserver(plansObserver);
+    // Never leave the page blank: if Bask's plan cards don't show up, fall back to native.
+    addTimer(setTimeout(() => {
+      if (!plansObserver) return;
+      logBrokenCompatibility("initializePlans", {
+        problem: "Bask plan cards never appeared",
+        expected: "li cards under ul.relative.mt-5.flex.flex-col.gap-3 within 8s",
+        actual: "none found"
+      });
+      abortMount();
+    }, 8000));
   }
 
   // Gate flag: prevents baskSelectionObserver from reverting our state while
@@ -1631,6 +1656,11 @@ function syncCheckoutUI() {
 let syncTimer = null;
 
 function debouncedSync() {
+  if (_customizationAborted) {
+    // Re-arm only after the user leaves checkout, so the next visit gets a fresh attempt.
+    if (!isCheckoutPage()) _customizationAborted = false;
+    return;
+  }
   // Unmount immediately — don't wait for debounce
   if (isMounted && !isCheckoutPage()) {
     // Don't unmount while the modal is open — Bask's React briefly removes
