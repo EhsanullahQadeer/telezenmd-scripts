@@ -243,7 +243,7 @@ function restoreOriginalSection() {
   }
 }
 // ─── BOOT ─────────────────────────────────────────────────────────────────────
-const SCRIPT_VERSION = '1.5.1';
+const SCRIPT_VERSION = '1.5.2';
 window.__TZMD_VERSION__ = SCRIPT_VERSION;
 // ── Drug name — uncomment the one you need, comment the other ─────────────────
 var DRUG_NAME = 'Semaglutide';
@@ -276,10 +276,16 @@ const STAR =
   '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 18.4 6.1 21l1.2-6.5L2.5 9.9l6.6-.9z"/></svg>';
 
 // ─── PURE HELPERS ─────────────────────────────────────────────────────────────
-// Read the plan name from the first span in the card header row.
+// Read the plan name: the first element in the card whose text is exactly a known title.
+// Searching the whole card (not just the first span) keeps working when Bask puts a badge
+// such as "Best Value" ahead of the name. Falls back to the first header span so an
+// unrecognized plan still reports its title (and triggers the native-checkout fallback).
 // Used for strict name-based mapping — never relies on DOM order.
 function getCardTitle(card) {
-  return card?.querySelector(":scope > div:first-child span:first-child")?.textContent?.trim() ?? "";
+  if (!card) return "";
+  const named = [...card.querySelectorAll("*")].find(el => KNOWN_PLAN_TITLES.includes(el.textContent.trim()));
+  if (named) return named.textContent.trim();
+  return card.querySelector(":scope > div:first-child span:first-child")?.textContent?.trim() ?? "";
 }
 
 // Find a Bask card by its exact title text ("Monthly", "Quarterly", "Six months", "Yearly").
@@ -287,11 +293,11 @@ function findCardByTitle(cardArr, title) {
   return cardArr.find(c => getCardTitle(c) === title) ?? null;
 }
 
+// First element in the card whose text is exactly a dollar amount ("$89.00") — the monthly
+// price comes before the "$200 OFF" line, which doesn't match the exact pattern anyway.
 function getPrice(card) {
-  const spans = [...(card?.querySelectorAll(":scope > div:first-child span") || [])];
-  const priceSpan = spans.find(s => /^\$[\d,]+\.?\d*$/.test(s.textContent.trim()));
-  const text = priceSpan?.textContent ?? spans[spans.length - 1]?.textContent ?? "";
-  return parseFloat(text.replace(/[^0-9.]/g, ""));
+  const priceEl = [...(card?.querySelectorAll("*") || [])].find(el => /^\$[\d,]+\.?\d*$/.test(el.textContent.trim()));
+  return parseFloat((priceEl?.textContent ?? "").replace(/[^0-9.]/g, ""));
 }
 function formatCurrency(amount) {
   return amount.toLocaleString("en-US", {
