@@ -243,7 +243,7 @@ function restoreOriginalSection() {
   }
 }
 // ─── BOOT ─────────────────────────────────────────────────────────────────────
-const SCRIPT_VERSION = '1.5.3';
+const SCRIPT_VERSION = '1.5.4';
 window.__TZMD_VERSION__ = SCRIPT_VERSION;
 // ── Drug name — uncomment the one you need, comment the other ─────────────────
 var DRUG_NAME = 'Semaglutide';
@@ -630,11 +630,10 @@ margin-left: auto;}
   }
 
   // Cleans up all mount-level DOM changes and resets state so Bask's native checkout is restored.
+  // Goes through the full unmount: when this fires asynchronously (plans observer / timeout),
+  // the payment modal may already be set up and hiding paySection (display:none).
   function abortMount() {
-    if (plansObserver) { plansObserver.disconnect(); plansObserver = null; }
-    container.innerHTML = '';
-    isMounted = false;
-    plans = [];
+    unmountCheckoutUI();
     abortCustomization();
   }
 
@@ -964,6 +963,8 @@ margin-left: auto;}
 
     let _setupDone = false; // guard against setup() running more than once per mount cycle
     function setup(paySection) {
+      // Customization gave up while waiting for Stripe — leave Bask's payment form alone.
+      if (_customizationAborted) return;
       if (_setupDone) {
         console.warn("[CO] setup() called again in same mount cycle — routing to applyToNewPaySection");
         applyToNewPaySection(paySection);
