@@ -243,7 +243,7 @@ function restoreOriginalSection() {
   }
 }
 // ─── BOOT ─────────────────────────────────────────────────────────────────────
-const SCRIPT_VERSION = '1.5.2';
+const SCRIPT_VERSION = '1.5.3';
 window.__TZMD_VERSION__ = SCRIPT_VERSION;
 // ── Drug name — uncomment the one you need, comment the other ─────────────────
 var DRUG_NAME = 'Semaglutide';
@@ -293,10 +293,10 @@ function findCardByTitle(cardArr, title) {
   return cardArr.find(c => getCardTitle(c) === title) ?? null;
 }
 
-// First element in the card whose text is exactly a dollar amount ("$89.00") — the monthly
-// price comes before the "$200 OFF" line, which doesn't match the exact pattern anyway.
+// First element in the card whose text is exactly a dollar amount, optionally with "/mo"
+// ("$89.00" or "$89.00/mo") — the "$200 OFF - ..." line doesn't match the exact pattern.
 function getPrice(card) {
-  const priceEl = [...(card?.querySelectorAll("*") || [])].find(el => /^\$[\d,]+\.?\d*$/.test(el.textContent.trim()));
+  const priceEl = [...(card?.querySelectorAll("*") || [])].find(el => /^\$[\d,]+(\.\d+)?(\s*\/\s*mo)?$/i.test(el.textContent.trim()));
   return parseFloat((priceEl?.textContent ?? "").replace(/[^0-9.]/g, ""));
 }
 function formatCurrency(amount) {
